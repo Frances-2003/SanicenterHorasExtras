@@ -14,6 +14,7 @@ export const DASHBOARD_STATES = [
   { status: "rechazada", label: "Rechazadas", color: "#ca635d" },
   { status: "anulada", label: "Anuladas", color: "#94a3b8" },
   { status: "efectuada", label: "Efectuadas", color: "#0f766e" },
+  { status: "no_realizada", label: "No realizadas", color: "#64748b" },
   { status: "activo", label: "Legado sin revisión", color: "#64748b" },
 ] as const;
 

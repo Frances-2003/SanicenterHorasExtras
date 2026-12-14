@@ -20,6 +20,7 @@ import {
   requestCancellation,
   reviewCancellation,
   confirmRest,
+  markRestNotTaken,
 } from "./store";
 it("blocks every real financial action before a token, HTTP call or counter operation", async () => {
   const fetch = vi.fn();
@@ -53,6 +54,7 @@ it("blocks every real financial action before a token, HTTP call or counter oper
       () => reviewCancellation("id", false, "Prueba"),
       () => reviewCancellation("id", true, "Prueba", true),
       () => confirmRest("id", "Prueba"),
+      () => markRestNotTaken("id", "Prueba"),
     ];
     for (const action of actions)
       expect(await action()).toMatchObject({

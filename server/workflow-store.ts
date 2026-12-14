@@ -1,7 +1,13 @@
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { createHash } from "node:crypto";
-import { commandSchema, transition, WorkflowError, type Command } from "../src/services/workflow";
-import type { Compensation, Overtime, User } from "../src/types";
+import {
+  commandSchema,
+  transition,
+  overlapDates,
+  WorkflowError,
+  type Command,
+} from "../src/services/workflow";
+import type { Compensation, Overtime, User, WorkflowTimings } from "../src/types";
 import {
   canManageArea,
   canRegisterOvertime,
@@ -15,7 +21,11 @@ export async function execute(
   uid: string,
   requestId: string,
   raw: unknown,
-  options?: { authorizeWorker: (workerId: string) => void; enforceRateLimit: boolean },
+  options?: {
+    authorizeWorker: (workerId: string) => void;
+    enforceRateLimit: boolean;
+    timings?: WorkflowTimings;
+  },
 ) {
   if (!process.env["FIRESTORE_EMULATOR_HOST"] && !options)
     throw new PolicyError("La ejecución real requiere el control de acceso del endpoint.");
@@ -37,21 +47,31 @@ export async function execute(
     .doc(creates ? requestId : (command as { id: string }).id);
   const auditRef = db.collection("audit").doc(requestId);
   const fingerprint = createHash("sha256").update(JSON.stringify(command)).digest("hex");
-  return db.runTransaction(
+  const actorRef = db.doc(`users/${uid}`);
+  const rateRef = db.doc(`workflowLimits/${uid}`);
+  const counterRef = db.doc(`counters/${collection === "overtime" ? "overtime" : "compensations"}`);
+  const started = performance.now();
+  let attempts = 0,
+    readPhaseMs = 0,
+    callbackEnded = started;
+  const response = await db.runTransaction(
     async (tx) => {
-      const actorSnap = await tx.get(db.doc(`users/${uid}`));
+      attempts++;
+      const readStarted = performance.now();
+      const refs = [actorRef, auditRef, recordRef];
+      if (options?.enforceRateLimit) refs.push(rateRef);
+      if (creates) refs.push(db.doc(`workflowLocks/${uid}`), counterRef);
+      // One BatchGet starts the transaction and acquires the same locks as individual gets.
+      const initial = await tx.getAll(...refs);
+      const actorSnap = initial[0]!;
+      const replay = initial[1]!;
+      const recordSnap = initial[2]!;
+      const rateSnapshot = options?.enforceRateLimit ? initial[3]! : null;
       const actor = { ...actorSnap.data(), id: uid } as User;
       if (!actorSnap.exists || !isActiveWorkflowProfile(actor))
         throw new WorkflowError("Perfil inactivo, inválido o inexistente.");
-      const replay = await tx.get(auditRef);
-      if (replay.exists) {
-        options?.authorizeWorker(replay.get("workerId"));
-        if (replay.get("actorId") !== uid || replay.get("fingerprint") !== fingerprint)
-          throw new WorkflowError("Identificador de operación ya utilizado.");
-        return { ok: true, id: replay.get("recordId") };
-      }
-      const recordSnap = await tx.get(recordRef);
-      if (creates && recordSnap.exists) throw new WorkflowError("Registro ya existente.");
+      if (creates && recordSnap.exists && !replay.exists)
+        throw new WorkflowError("Registro ya existente.");
       if (!creates && !recordSnap.exists) throw new WorkflowError("Registro no encontrado.");
       const workerId = creates ? uid : recordSnap.get("workerId");
       // Firebase UIDs are not restricted to letters/digits; require a single safe document ID.
@@ -65,7 +85,7 @@ export async function execute(
       )
         throw new WorkflowError("Trabajador inválido.");
       options?.authorizeWorker(workerId);
-      const workerSnap = await tx.get(db.doc(`users/${workerId}`));
+      const workerSnap = workerId === uid ? actorSnap : await tx.get(db.doc(`users/${workerId}`));
       const worker = { ...workerSnap.data(), id: workerId } as User;
       if (!workerSnap.exists || !isActiveWorkflowProfile(worker) || !canRegisterOvertime(worker))
         throw new WorkflowError("Trabajador inactivo, inválido o inexistente.");
@@ -74,6 +94,26 @@ export async function execute(
       if (!own && !manager) throw new WorkflowError("No tienes acceso a este trabajador.");
       if (manager && recordSnap.exists && !canManageArea(actor, recordSnap.get("area")))
         throw new WorkflowError("No tienes acceso al área original de esta solicitud.");
+      // Receipts are authorized against the current profile, not historical permissions.
+      const personalAction = creates || command.action === "requestCancellation";
+      if (personalAction ? !own : !manager)
+        throw new WorkflowError("No tienes permiso actual para realizar esta operación.");
+      if (replay.exists) {
+        options?.authorizeWorker(replay.get("workerId"));
+        if (replay.get("actorId") !== uid || replay.get("fingerprint") !== fingerprint)
+          throw new WorkflowError("Identificador de operación ya utilizado.");
+        if (replay.get("recordId") !== recordRef.id || !recordSnap.exists)
+          throw new WorkflowError("El registro confirmado requiere revisión.");
+        readPhaseMs += performance.now() - readStarted;
+        callbackEnded = performance.now();
+        return {
+          ok: true as const,
+          id: replay.get("recordId") as string,
+          ...(command.action === "addOvertime"
+            ? { record: { ...recordSnap.data(), id: recordSnap.id } as Overtime }
+            : {}),
+        };
+      }
       const calendarRef = db.doc(`calendar/${recordRef.id}`);
       const calendarSnapshot = !overtime ? await tx.get(calendarRef) : null;
       if (calendarSnapshot?.exists) {
@@ -98,27 +138,16 @@ export async function execute(
             "Proyección de calendario incompatible: requiere revisión sin sobrescribir datos.",
           );
       }
-      const rateRef = db.doc(`workflowLimits/${uid}`);
-      const rateSnapshot = options?.enforceRateLimit ? await tx.get(rateRef) : null;
       const minuteBucket = Math.floor(Date.now() / 60000);
       const calls =
         rateSnapshot?.get("bucket") === minuteBucket ? Number(rateSnapshot.get("calls")) || 0 : 0;
       if (calls >= 30) throw new PolicyError("Límite de operaciones por minuto alcanzado.", 429);
       // Every operation reads AND writes this lock: serializes phantom inserts as well as balance changes.
       const lockRef = db.doc(`workflowLocks/${workerId}`);
-      await tx.get(lockRef);
-      const otsSnap = await tx.get(db.collection("overtime").where("workerId", "==", workerId));
-      const compsSnap = await tx.get(
-        db.collection("compensations").where("workerId", "==", workerId),
-      );
-      const ots = otsSnap.docs.map((d) => ({ ...d.data(), id: d.id })) as Overtime[];
-      const comps = compsSnap.docs.map((d) => ({ ...d.data(), id: d.id })) as Compensation[];
+      if (!creates) await tx.get(lockRef);
       let next = 0;
-      const counterRef = db.doc(
-        `counters/${collection === "overtime" ? "overtime" : "compensations"}`,
-      );
       if (creates) {
-        const counter = await tx.get(counterRef);
+        const counter = initial[initial.length - 1]!;
         const last = counter.get("lastNumber");
         if (
           !counter.exists ||
@@ -130,22 +159,45 @@ export async function execute(
             "Contador ausente o inválido. Solicita su revisión; no se reiniciará automáticamente.",
           );
         next = last + 1;
-        const collisions = await tx.get(
-          db
-            .collection(collection)
-            .where("code", "==", `${overtime ? "HE" : "CP"}-${String(next).padStart(6, "0")}`)
-            .limit(1),
-        );
-        if (!collisions.empty)
-          throw new WorkflowError(
-            "El contador está atrasado. Requiere revisión manual sin reiniciarlo.",
-          );
       }
+      const overtimeQuery = db.collection("overtime").where("workerId", "==", workerId);
+      // Equality + IN uses automatic equality indexes; no range/orderBy or new production index.
+      // Include previous/next dates so overnight shifts (up to 24h) cannot evade overlap checks.
+      const [otsSnap, compsSnap, collisions] = await Promise.all([
+        tx.get(
+          command.action === "addOvertime"
+            ? overtimeQuery.where("date", "in", overlapDates(command.date))
+            : overtimeQuery,
+        ),
+        command.action === "addOvertime"
+          ? Promise.resolve(null)
+          : tx.get(db.collection("compensations").where("workerId", "==", workerId)),
+        creates
+          ? tx.get(
+              db
+                .collection(collection)
+                .where("code", "==", `${overtime ? "HE" : "CP"}-${String(next).padStart(6, "0")}`)
+                .limit(1),
+            )
+          : Promise.resolve(null),
+      ]);
+      const ots = otsSnap.docs.map((d) => ({ ...d.data(), id: d.id })) as Overtime[];
+      const comps = compsSnap
+        ? (compsSnap.docs.map((d) => ({ ...d.data(), id: d.id })) as Compensation[])
+        : [];
+      if (collisions && !collisions.empty)
+        throw new WorkflowError(
+          "El contador está atrasado. Requiere revisión manual sin reiniciarlo.",
+        );
+      readPhaseMs += performance.now() - readStarted;
       const now = new Date().toISOString();
       const result = transition(command, actor, worker, ots, comps, recordRef.id, next, now);
       const { id: ignored, ...data } = result;
       // Commands are never persisted as record fields.
       delete (data as Record<string, unknown>)["action"];
+      data.version =
+        (Number.isSafeInteger(recordSnap.get("version")) ? Number(recordSnap.get("version")) : 0) +
+        1;
       if (creates) tx.create(recordRef, { ...data, area: worker.area });
       else {
         const allowed = [
@@ -164,6 +216,10 @@ export async function execute(
           "confirmedAt",
           "confirmedBy",
           "confirmationNote",
+          "notTakenAt",
+          "notTakenBy",
+          "notTakenReason",
+          "version",
         ];
         const patch = Object.fromEntries(
           allowed
@@ -223,8 +279,23 @@ export async function execute(
             archivedAt: FieldValue.serverTimestamp(),
           });
       }
-      return { ok: true, id: recordRef.id };
+      callbackEnded = performance.now();
+      return {
+        ok: true as const,
+        id: recordRef.id,
+        ...(command.action === "addOvertime"
+          ? { record: { ...data, area: worker.area, id: recordRef.id } as Overtime }
+          : {}),
+      };
     },
     { maxAttempts: 3 },
   );
+  if (options?.timings)
+    Object.assign(options.timings, {
+      readPhaseMs,
+      transactionMs: performance.now() - started,
+      commitRoundTripMs: performance.now() - callbackEnded,
+      attempts,
+    });
+  return response;
 }

@@ -5,6 +5,7 @@ service cloud.firestore {
     function active() { return request.auth != null && profile().active == true && profile().role in ['trabajador', 'jefe', 'admin']; }
     function managerFor(data) { return profile().role == 'admin' || (profile().role == 'jefe' && ((profile().get('area', '') != '' && data.area == profile().get('area', '')) || data.area in profile().get('authorizedAreas', []))); }
     function ownOrManager(data) { return active() && (data.workerId == request.auth.uid || managerFor(data)); }
+    function ownAttendanceKey(id) { return id.matches('^' + hashing.sha256(request.auth.uid).toHexString().lower() + '_[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
     match /users/{uid} {
       // Self-read permits the existing login to explain inactive accounts.
       allow get: if request.auth != null && (uid == request.auth.uid || (active() && managerFor(resource.data)));
@@ -23,6 +24,22 @@ service cloud.firestore {
     match /counters/{id} { allow read, write: if false; }
     match /workflowLocks/{id} { allow read, write: if false; }
     match /workflowLimits/{id} { allow read, write: if false; }
+    // Attendance is independent of the financial ledger. Browser writes are always denied.
+    match /attendance/{id} {
+      allow get: if active() && (exists(/databases/$(database)/documents/attendance/$(id))
+        ? ownOrManager(resource.data) : (ownAttendanceKey(id) || profile().role == 'admin'));
+      allow list: if ownOrManager(resource.data) && request.query.limit != null && request.query.limit <= 200;
+      allow write: if false;
+    }
+    match /workSchedules/{id} {
+      allow get: if active() && (exists(/databases/$(database)/documents/workSchedules/$(id))
+        ? ownOrManager(resource.data) : (ownAttendanceKey(id) || profile().role == 'admin'));
+      allow list: if ownOrManager(resource.data) && request.query.limit != null && request.query.limit <= 20;
+      allow write: if false;
+    }
+    match /attendanceAudit/{id} { allow read: if active() && managerFor(resource.data); allow write: if false; }
+    match /attendanceWorkers/{id} { allow read, write: if false; }
+    match /attendanceLimits/{id} { allow read, write: if false; }
     match /{document=**} { allow read, write: if false; }
   }
 }

@@ -4,17 +4,19 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
 import { startAuthObserver } from "@/services/store";
+const NavigationFrame = lazy(() => import("@/components/app/NavigationFrame"));
 
 function NotFoundComponent() {
   return (
@@ -124,6 +126,7 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const login = useRouterState({ select: (s) => s.location.pathname === "/" });
 
   useEffect(() => {
     startAuthObserver();
@@ -131,7 +134,21 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <Outlet />
+      {login ? (
+        <Outlet />
+      ) : (
+        <Suspense
+          fallback={
+            <p role="status" className="p-6 text-sm">
+              Cargando aplicación…
+            </p>
+          }
+        >
+          <NavigationFrame>
+            <Outlet />
+          </NavigationFrame>
+        </Suspense>
+      )}
       <Toaster richColors position="top-right" />
     </QueryClientProvider>
   );

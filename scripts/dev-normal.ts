@@ -12,6 +12,7 @@ const env: NodeJS.ProcessEnv = {
   ...process.env,
   VITE_REAL_FIREBASE_ENABLED: "true",
   VITE_REAL_FINANCIAL_WRITES_ENABLED: "false",
+  VITE_ATTENDANCE_ENABLED: "false",
   WORKFLOW_PRODUCTION_ENABLED: "false",
   WORKFLOW_WRITE_MODE: "disabled",
 };

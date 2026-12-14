@@ -3,6 +3,22 @@ import type { Compensation, Overtime, User } from "../types";
 import { code, diffMinutes, isWholeHours } from "../lib/time";
 import { canVoid, validateAllocations } from "./ledger";
 import { canRegisterOvertime, canReviewRequestsFor } from "./auth";
+import {
+  overlaps,
+  canAnnulBeforeStart,
+  restHasEnded,
+  compensationSourceIsEarlier,
+  incompatibleSources,
+} from "./workflow-time";
+export {
+  interval,
+  overlaps,
+  canAnnulBeforeStart,
+  restHasEnded,
+  compensationSourceIsEarlier,
+  incompatibleSources,
+  overlapDates,
+} from "./workflow-time";
 
 const id = z
   .string()
@@ -55,6 +71,7 @@ export const commandSchema = z.discriminatedUnion("action", [
     })
     .strict(),
   z.object({ action: z.literal("confirmRest"), id, note }).strict(),
+  z.object({ action: z.literal("markRestNotTaken"), id, note }).strict(),
 ]);
 export type Command = z.infer<typeof commandSchema>;
 
@@ -63,30 +80,6 @@ function requireThat(value: unknown, message: string): asserts value {
   if (!value) throw new WorkflowError(message);
 }
 export const reservingStatuses = ["pendiente", "aprobada", "cancelacion_pendiente", "efectuada"];
-export function interval(record: { date: string; start: string; end: string }) {
-  const [h = 0, m = 0] = record.start.split(":").map(Number);
-  const start = Date.parse(`${record.date}T00:00:00Z`) / 60000 + h * 60 + m;
-  return { start, end: start + diffMinutes(record.start, record.end) };
-}
-export function overlaps(
-  a: { date: string; start: string; end: string },
-  b: { date: string; start: string; end: string },
-) {
-  const x = interval(a),
-    y = interval(b);
-  return x.start < y.end && y.start < x.end;
-}
-
-export function canAnnulBeforeStart(
-  comp: Pick<Compensation, "date" | "start" | "end"> & { status: string },
-  now = Date.now(),
-): boolean {
-  return (
-    ["aprobada", "cancelacion_pendiente"].includes(comp.status) &&
-    now < (interval(comp).start + 300) * 60000
-  );
-}
-
 /** Pure transition; caller must hold the worker lock and write record + audit atomically. */
 export function transition(
   command: Command,
@@ -134,8 +127,11 @@ export function transition(
     const err = validateAllocations(worker.id, minutes, c.allocations, ots, comps, true);
     requireThat(!err, err || "Asignación inválida.");
     requireThat(
-      !ots.some((o) => c.allocations.some((a) => a.overtimeId === o.id) && o.date === c.date),
-      "El descanso debe tener una fecha distinta de sus horas extras de origen.",
+      c.allocations.every((a) => {
+        const source = ots.find((o) => o.id === a.overtimeId);
+        return source && compensationSourceIsEarlier(source, c);
+      }),
+      "El descanso debe tener una fecha distinta y posterior a sus horas extras de origen; las horas deben haber terminado antes del descanso.",
     );
     const grouped = new Map<string, number>();
     c.allocations.forEach((a) =>
@@ -194,6 +190,10 @@ export function transition(
   if (c.action === "reviewCompensation") {
     requireThat(comp.status === "pendiente", "La solicitud ya fue revisada.");
     if (c.approve) {
+      requireThat(
+        incompatibleSources(comp, ots).length === 0,
+        "La compensación utiliza horas extras posteriores o incompatibles con el descanso. Requiere revisión; no se modificará el historial.",
+      );
       const err = validateAllocations(
         worker.id,
         comp.minutes,
@@ -232,15 +232,26 @@ export function transition(
       ...(c.approve ? { voidedAt: now, voidedBy: actor.id, voidReason: c.note } : {}),
     };
   }
+  if (c.action === "markRestNotTaken") {
+    requireThat(
+      ["aprobada", "cancelacion_pendiente"].includes(comp.status),
+      "Solo puedes registrar como no realizado un descanso aprobado y todavía no confirmado.",
+    );
+    requireThat(restHasEnded(comp, Date.parse(now)), "El descanso todavía no ha terminado.");
+    return {
+      ...comp,
+      status: "no_realizada",
+      notTakenAt: now,
+      notTakenBy: actor.id,
+      notTakenReason: c.note,
+    };
+  }
   requireThat(
     comp.status === "aprobada",
     "Solo puedes confirmar descansos aprobados sin cancelación pendiente.",
   );
   // Schedules use Peru local time (UTC-5), including an overnight end.
-  requireThat(
-    Date.parse(now) / 60000 >= interval(comp).end + 300,
-    "El descanso todavía no ha terminado.",
-  );
+  requireThat(restHasEnded(comp, Date.parse(now)), "El descanso todavía no ha terminado.");
   return {
     ...comp,
     status: "efectuada",

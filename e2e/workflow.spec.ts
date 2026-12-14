@@ -1,4 +1,4 @@
-import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
+import { test, expect, type Page, type APIRequestContext } from "./browser-fixture";
 
 const password = "SaniDemo2026!";
 const marker = `UI-${Date.now()}`;
@@ -6,6 +6,7 @@ const day = (offset: number) => `2024-06-${String(10 + offset).padStart(2, "0")}
 const flowUser = `QAANA${Date.now()}`;
 const concurrencyUser = `QALUIS${Date.now()}`;
 const personalBoss = `QAJEFE${Date.now()}`;
+const outcomeUser = `QAOUTCOME${Date.now()}`;
 let externalFirebase: string[] = [];
 let brandingRequests: string[] = [];
 
@@ -13,7 +14,7 @@ test.beforeAll(async ({ request }) => {
   const health = await request.get("/api/local-health");
   expect(await health.json()).toEqual({ projectId: "demo-sanicenter", emulators: true });
   // Fresh local accounts make reruns independent, without deleting demo records or resetting counters.
-  for (const username of [flowUser, concurrencyUser, personalBoss]) {
+  for (const username of [flowUser, concurrencyUser, personalBoss, outcomeUser]) {
     const created = await request.post(
       "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-sanicenter-local-key",
       {
@@ -261,7 +262,11 @@ test("UI: overtime approval/rejection, compensation rejection, cancellation refu
   await decide(page, effected, "Confirmar descanso realizado");
   await expect(page.getByRole("row").filter({ hasText: effected })).toContainText("Efectuada");
   await page.goto("/resumen");
-  await expect(page.getByRole("heading", { name: "Resumen", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Saldos y movimientos", exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/horas\?view=saldos/);
+  await page.goto("/compensaciones?view=calendario");
   await expect(page.getByRole("heading", { name: "Calendario de compensaciones" })).toBeVisible();
   await page.screenshot({ path: "test-results/resumen-admin.png", fullPage: true });
 });
@@ -293,10 +298,12 @@ test("UI: roles, other areas, inactive accounts and shared colleague calendar", 
   const future = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
   await page.locator("input[type=date]").fill(future);
   await expect(page.getByText(/Luis Demo tiene un descanso aprobado/)).toBeVisible();
-  await page.goto("/resumen");
+  await page.goto("/compensaciones?view=calendario");
   await page.locator("input[type=month]").fill(future.slice(0, 7));
   await page.getByRole("button", { name: new RegExp(`^${Number(future.slice(8))}$`) }).click();
-  await expect(page.getByText("Luis Demo", { exact: true })).toBeVisible();
+  await expect(
+    page.locator("main span.font-medium").filter({ hasText: /^Luis Demo$/ }),
+  ).toBeVisible();
   await logout(page);
   await page.getByLabel("Nombre de usuario").fill("INACTIVO");
   await page.getByLabel("Contraseña", { exact: true }).fill(password);
@@ -319,7 +326,7 @@ for (const [label, width, height, date] of [
     await expect(page.locator("img")).toHaveCount(0);
     await login(page, personalBoss);
     const ot = await createOvertime(page, `${marker}-self-${label}`, date, "18:00", "21:00");
-    await expect(page.locator("header").getByText("Horas Extras", { exact: true })).toBeVisible();
+    await expect(page.locator("header").getByText("Sani Center", { exact: true })).toBeVisible();
     await expect(page.locator("header img")).toHaveCount(0);
     expect(
       await page
@@ -489,7 +496,7 @@ test("UI: dashboard permissions, authorized areas, actual indicators and empty p
   await expect(page.getByLabel("Desde", { exact: true })).toHaveCount(0);
   await logout(page);
   await login(page, "JEFE");
-  await page.getByRole("link", { name: "Dashboard", exact: true }).click();
+  await page.goto("/horas?view=estadisticas");
   await expect(page.getByLabel("Área", { exact: true }).locator("option")).toHaveText([
     "Todas las áreas autorizadas",
     "Almacen",
@@ -628,4 +635,84 @@ test("UI: direct manager annulment refunds dashboard once and removes calendar e
   const past = page.getByRole("row").filter({ hasText: "CP-000102" });
   await expect(past).toBeVisible();
   await expect(past.getByRole("button", { name: "Solicitar anulación" })).toHaveCount(0);
+});
+
+test("past rest not taken restores balance once, preserves history and works on a mobile viewport", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await login(page, outcomeUser);
+  const he = await createOvertime(page, `${marker}-outcome-source`, day(1), "18:00", "21:00");
+  await logout(page);
+  await login(page, "JEFE");
+  await page.goto("/horas");
+  await decide(page, he, "Aprobar");
+  await logout(page);
+  await login(page, outcomeUser);
+  const cp = await createComp(page, he, `${marker}-not-taken`, day(8));
+  await logout(page);
+  await login(page, "JEFE");
+  await page.goto("/solicitudes");
+  await decide(page, cp, "Aprobar");
+  await page.getByRole("button", { name: "Todas", exact: true }).click();
+  const row = page.getByRole("row").filter({ hasText: cp });
+  await expect
+    .poll(async () => {
+      if (await row.count()) return true;
+      const next = page.getByRole("button", { name: "Siguiente", exact: true });
+      if (await next.isEnabled()) await next.click();
+      return false;
+    })
+    .toBe(true);
+  await expect(row.getByRole("button", { name: "Anular compensación" })).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "Confirmar descanso realizado" })).toBeVisible();
+  await decide(page, cp, "Descanso no realizado");
+  await expect(row).toContainText("Descanso no realizado");
+  await expect(row.getByRole("button")).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("heading", { name: "Solicitudes de compensación" })).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  ).toBeTruthy();
+  await logout(page);
+  await login(page, outcomeUser);
+  await page.goto("/compensaciones");
+  const balance = page
+    .getByText("Saldo disponible actual", { exact: true })
+    .locator("..")
+    .locator("div")
+    .last();
+  await expect(balance).toHaveText("3h 00m");
+  await expect(page.getByRole("row").filter({ hasText: cp })).toContainText(
+    "Descanso no realizado",
+  );
+});
+test("UI: modular sidebar, mobile dismissal and attendance navigation", async ({ page }) => {
+  await login(page, "ANA");
+  await expect(page.getByRole("navigation", { name: "Módulos" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Administración", exact: true })).toHaveCount(0);
+  const menu = page.getByRole("button", { name: "Abrir o cerrar menú" });
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("link", { name: "Compensaciones", exact: true }).click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.screenshot({ path: "test-results/modulos-escritorio.png", fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await menu.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("link", { name: "Asistencia", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Asistencia", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Marcación", exact: true })).toBeVisible();
+  await expect(page.locator("main input")).toHaveCount(0);
+  await menu.click();
+  await page.getByRole("link", { name: "Compensaciones", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Calendario", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Calendario de compensaciones" })).toBeVisible();
+  await page.screenshot({ path: "test-results/modulos-movil.png", fullPage: true });
+  await logout(page);
 });

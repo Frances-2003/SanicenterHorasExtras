@@ -1,32 +1,36 @@
-# Sani Center Horas Extras
+﻿# Sani Center Horas Extras
 
-Sistema de gestión, control de horas extras y solicitud de descansos compensatorios para **Sani Center**.
+Aplicación React y TypeScript con TanStack Start, Firebase Authentication, Firestore y Netlify Functions.
 
-Construido con React, TypeScript, TanStack Start, Vite y Tailwind CSS.
+El acceso de la interfaz se centraliza en `src/services/store.ts`. Las escrituras financieras pasan por `/api/workflow`; `server/workflow-store.ts` ejecuta permisos, validaciones, auditoría y consecutivos dentro de transacciones. `src/services/ledger.ts` contiene las reglas puras de saldo, en minutos enteros.
 
-## Arquitectura y Reglas del Sistema
+El perfil activo de Firestore determina los permisos por rol y área. No se autorizan escrituras financieras directas desde el navegador. La confirmación de los descansos es manual.
 
-- **Acceso a datos centralizado:** Todo el acceso a datos y mutaciones se canaliza a través de `src/services/store.ts`. En la fase de producción, este archivo se reemplazará por la integración con Cloud Firestore sin requerir modificaciones en las rutas ni componentes.
-- **Reglas contables puras:** Todas las reglas de saldo, validación de asignaciones y anulaciones residen en `src/services/ledger.ts`. Las duraciones se manejan en minutos enteros.
-- **Saldos:**
-  - _Saldo histórico:_ Total de horas extras válidas acumuladas menos compensaciones aprobadas a lo largo de todo el historial.
-  - _Horas reservadas:_ Minutos comprometidos en compensaciones pendientes.
-  - _Saldo disponible:_ Saldo histórico menos horas reservadas.
-  - _Movimientos mensuales:_ Horas extras y compensaciones correspondientes exclusivamente al mes seleccionado.
-- **Compensaciones:** Permite selección manual de múltiples registros de horas extras de origen para respaldar un descanso compensatorio, con asignaciones parciales y control estricto de disponibilidad.
+## Desarrollo y comprobaciones
 
-## Preparación para Firebase
+Utilizar npm y `package-lock.json`. Producción se comprueba con Node 24.
 
-En la siguiente etapa se conectará con:
-
-- **Firebase Authentication:** Autenticación mediante correo electrónico y contraseña. Cuentas creadas por el Administrador.
-- **Cloud Firestore:** Colecciones `/users`, `/overtime`, `/compensations` con transacciones atómicas (`runTransaction`) para prevenir condiciones de carrera y validación segura en backend.
-
-## Desarrollo Local
-
-```sh
-npm install
-npm run dev
-npm test
-npm run build
+```powershell
+npm.cmd ci
+npm.cmd run dev
 ```
+
+`dev` conserva el login de Firebase real y los bloqueos financieros configurados. Para pruebas aisladas, `npm.cmd run local` inicia exclusivamente los emuladores de `demo-sanicenter`. No utilizar producción para crear datos de prueba.
+
+```powershell
+npx.cmd tsc --noEmit
+npx.cmd tsc --noEmit -p tsconfig.server.json
+npm.cmd test
+npm.cmd run test:security
+npm.cmd run lint
+npm.cmd run build
+```
+
+Con los emuladores locales iniciados, se pueden ejecutar `npm.cmd run test:e2e` y `npm.cmd run test:netlify`. El build incluye la comprobación aislada del ZIP de workflow.
+
+Configuración y activación: [NETLIFY_FIREBASE.md](NETLIFY_FIREBASE.md).
+Resultados y límites de esta refactorización: [ops/ETAPA_1.md](ops/ETAPA_1.md).
+Navegación modular, rutas y consultas por sección: [ops/ETAPA_2.md](ops/ETAPA_2.md).
+Asistencia, fórmulas, permisos y activación pendiente: [ops/ETAPA_3_ASISTENCIA.md](ops/ETAPA_3_ASISTENCIA.md).
+Informe final y procedimiento vigente de publicación/reversión: [ops/AUDITORIA_INTEGRAL.md](ops/AUDITORIA_INTEGRAL.md).
+No incorporar credenciales, archivos `.env`, respaldos ni artefactos a Git.

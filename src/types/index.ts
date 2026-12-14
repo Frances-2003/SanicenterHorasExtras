@@ -11,6 +11,8 @@ export interface User {
 export type OvertimeStatus =
   "activo" | "anulado" | "pendiente" | "aprobada" | "rechazada" | "anulada";
 export interface Overtime {
+  version?: number;
+  area?: string;
   id: string;
   code: string;
   workerId: string;
@@ -29,12 +31,20 @@ export interface Overtime {
   createdAt: string;
 }
 export type CompStatus =
-  "pendiente" | "aprobada" | "rechazada" | "cancelacion_pendiente" | "anulada" | "efectuada";
+  | "pendiente"
+  | "aprobada"
+  | "rechazada"
+  | "cancelacion_pendiente"
+  | "anulada"
+  | "efectuada"
+  | "no_realizada";
 export interface Allocation {
   overtimeId: string;
   minutes: number;
 }
 export interface Compensation {
+  version?: number;
+  area?: string;
   id: string;
   code: string;
   workerId: string;
@@ -60,6 +70,17 @@ export interface Compensation {
   voidedAt?: string;
   voidedBy?: string;
   voidReason?: string;
+  notTakenAt?: string;
+  notTakenBy?: string;
+  notTakenReason?: string;
+}
+/** Durations only: never tokens, identities, reasons or financial payloads. */
+export interface WorkflowTimings {
+  authMs?: number;
+  readPhaseMs?: number;
+  transactionMs?: number;
+  commitRoundTripMs?: number;
+  attempts?: number;
 }
 export interface CalendarEntry {
   id: string;

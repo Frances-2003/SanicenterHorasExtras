@@ -20,6 +20,16 @@ vi.mock("firebase-admin/firestore", () => ({
       collection: (name: string) => ({ doc: (id: string) => ref(`${name}/${id}`) }),
       runTransaction: (fn: (tx: unknown) => unknown) =>
         fn({
+          getAll: async (...sources: { path: string }[]) =>
+            sources.map((source) => {
+              const data = fixtures.records.get(source.path);
+              return {
+                exists: Boolean(data),
+                id: source.path.split("/").at(-1),
+                get: (key: string) => data?.[key],
+                data: () => data,
+              };
+            }),
           get: async (source: { path: string }) => {
             const data = fixtures.records.get(source.path);
             return { exists: Boolean(data), get: (key: string) => data?.[key], data: () => data };

@@ -57,3 +57,22 @@ it("denies missing, invalid, revoked or disabled-account tokens before invoking 
   }
   expect(mocks.execute).not.toHaveBeenCalled();
 });
+it("exposes only numeric timings, with retry count distinguished from duration", async () => {
+  mocks.verify.mockResolvedValueOnce({ uid: "worker" });
+  mocks.execute.mockImplementationOnce(async (_uid, _id, _body, options) => {
+    Object.assign(options.timings, {
+      readPhaseMs: 2,
+      transactionMs: 4,
+      commitRoundTripMs: 1,
+      attempts: 1,
+    });
+    return { ok: true, id: "saved" };
+  });
+  const response = await handleWorkflow(request("synthetic-test-token"));
+  expect(response.status).toBe(200);
+  const header = response.headers.get("Server-Timing");
+  expect(header).toContain('attempts;desc="1"');
+  expect(header).toContain("transactionMs;dur=4.00");
+  expect(header).not.toContain("synthetic-test-token");
+  expect(header).not.toContain("worker");
+});

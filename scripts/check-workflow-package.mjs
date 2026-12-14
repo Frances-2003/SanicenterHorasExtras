@@ -10,8 +10,8 @@ import { unzipSync } from "fflate";
 export function checkWorkflowPackage(archive, nodeExecutable = process.execPath) {
   const files = unzipSync(readFileSync(archive));
   const entries = Object.keys(files);
-  const modulePath = entries.find((name) =>
-    name === "workflow.mjs" || name.endsWith("/functions-prepared/workflow.mjs"),
+  const modulePath = entries.find(
+    (name) => name === "workflow.mjs" || name.endsWith("/functions-prepared/workflow.mjs"),
   );
   assert.ok(modulePath, "El ZIP no contiene el módulo workflow preparado.");
   assert.ok(entries.includes("___netlify-entry-point.mjs"), "Falta la entrada Lambda de Netlify.");
@@ -79,16 +79,18 @@ export function checkWorkflowPackage(archive, nodeExecutable = process.execPath)
     // Windows needs these OS settings; no application environment is copied.
     for (const key of ["SystemRoot", "SYSTEMROOT", "TEMP", "TMP", "PATH", "Path"])
       if (process.env[key]) env[key] = process.env[key];
-    const result = spawnSync(nodeExecutable, [
-      "--no-experimental-require-module",
-      "--no-experimental-detect-module",
-      probePath,
-    ], { cwd: isolated, env, encoding: "utf8", timeout: 30000, windowsHide: true });
+    const result = spawnSync(
+      nodeExecutable,
+      ["--no-experimental-require-module", "--no-experimental-detect-module", probePath],
+      { cwd: isolated, env, encoding: "utf8", timeout: 30000, windowsHide: true },
+    );
     if (result.status !== 0 || result.error) {
       // The child has no credentials; show the module failure for build diagnostics.
       const lines = result.stderr?.split(/\r?\n/).filter((line) => line.length < 500) || [];
       const diagnostic = [...lines.slice(0, 8), ...lines.slice(-6)].join("\n");
-      throw new Error(`Falló la carga aislada del ZIP workflow: ${diagnostic || result.error?.message}`);
+      throw new Error(
+        `Falló la carga aislada del ZIP workflow: ${diagnostic || result.error?.message}`,
+      );
     }
     return JSON.parse(result.stdout.trim().split("\n").at(-1));
   } finally {
@@ -99,8 +101,12 @@ export function checkWorkflowPackage(archive, nodeExecutable = process.execPath)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  console.log(JSON.stringify(checkWorkflowPackage(
-    resolve(".netlify/deploy-functions/workflow.zip"),
-    process.env.WORKFLOW_TEST_NODE || process.execPath,
-  )));
+  console.log(
+    JSON.stringify(
+      checkWorkflowPackage(
+        resolve(".netlify/deploy-functions/workflow.zip"),
+        process.env.WORKFLOW_TEST_NODE || process.execPath,
+      ),
+    ),
+  );
 }

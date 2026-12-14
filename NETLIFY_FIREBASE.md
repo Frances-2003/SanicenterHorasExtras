@@ -1,6 +1,6 @@
 # Activación futura: Netlify y Firebase sanicenterdb
 
-**Guía de cierre vigente:** [PUBLICACION_FINAL.md](PUBLICACION_FINAL.md). El build ahora empaqueta las dos funciones publicables y usa runtime productivo sin emuladores. `npm.cmd run build` es el build Netlify; las rutas y comandos anteriores se conservan abajo como antecedente.
+**Guía vigente tras las etapas 1–3:** [Auditoría integral y publicación segura](ops/AUDITORIA_INTEGRAL.md). Este documento conserva antecedentes del 10/11/2026; sus declaraciones históricas de producción deshabilitada o de cuentas todavía pendientes no describen el estado del sitio actual. No se consultó ni cambió producción durante la auditoría local.
 
 Actualizado: 10/11/2026. **Preparación local completada; producción deshabilitada.** Este documento sustituye las instrucciones anteriores de alojamiento y dependencias. No se desplegó, modificó producción, creó credenciales reales ni habilitó facturación.
 
@@ -36,20 +36,21 @@ Fuentes: [funciones y facturación](https://docs.netlify.com/build/functions/usa
 
 Referencias: `.env.example` y `netlify.env.example`. No se activó `.env.local`.
 
-| Variable | Configuración futura |
-| --- | --- |
-| NODE_VERSION | Build: 24, ya indicado en netlify.toml y .nvmrc |
-| VITE_REAL_FIREBASE_ENABLED | Build público: false inicialmente, true solo con autorización de conexión real |
-| VITE_FIREBASE_PROJECT_ID | Build público: sanicenterdb |
-| VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_APP_ID | Build: configuración pública de la aplicación web existente en Firebase Console |
-| VITE_WORKFLOW_API_URL | Vacío: API del mismo origen |
-| WORKFLOW_PRODUCTION_ENABLED | Servidor: false inicialmente; true solo al autorizar |
-| WORKFLOW_WRITE_MODE | Servidor: disabled → pilot → enabled |
-| GOOGLE_CLOUD_PROJECT | Servidor: sanicenterdb |
-| APP_ORIGIN | Servidor: origen HTTPS exacto del sitio, sin barra final ni comodines |
-| WORKFLOW_ALLOWED_ACTOR_UIDS | Servidor: UID autorizados del trabajador y gestores del piloto, separados por coma |
-| WORKFLOW_ALLOWED_WORKER_UIDS | Servidor: solo UID de trabajadores del piloto |
-| FIREBASE_SERVICE_ACCOUNT_JSON | Secreto exclusivo del servidor: identidad dedicada del proyecto sanicenterdb |
+| Variable                                                               | Configuración futura                                                                                                  |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| NODE_VERSION                                                           | Build: 24, ya indicado en netlify.toml y .nvmrc                                                                       |
+| VITE_REAL_FIREBASE_ENABLED                                             | Build público: true para conservar el login real autorizado                                                           |
+| VITE_REAL_FINANCIAL_WRITES_ENABLED                                     | Build público: conservar el valor financiero autorizado vigente; no depende de Asistencia                             |
+| VITE_FIREBASE_PROJECT_ID                                               | Build público: sanicenterdb                                                                                           |
+| VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_APP_ID | Build: configuración pública de la aplicación web existente en Firebase Console                                       |
+| VITE_WORKFLOW_API_URL                                                  | Vacío: API del mismo origen                                                                                           |
+| WORKFLOW_PRODUCTION_ENABLED                                            | Servidor: true para backend real autorizado; conservar el valor vigente                                               |
+| WORKFLOW_WRITE_MODE                                                    | Servidor: disabled o enabled; enabled autoriza producción general con perfiles válidos. pilot no es un valor admitido |
+| ATTENDANCE_ENABLED                                                     | Servidor: false hasta autorizar la activación de Asistencia                                                           |
+| VITE_ATTENDANCE_ENABLED                                                | Build público: false hasta autorizar la activación de Asistencia                                                      |
+| GOOGLE_CLOUD_PROJECT                                                   | Servidor: sanicenterdb                                                                                                |
+| APP_ORIGIN                                                             | Servidor: origen HTTPS exacto del sitio, sin barra final ni comodines                                                 |
+| FIREBASE_SERVICE_ACCOUNT_JSON                                          | Secreto exclusivo del servidor: identidad dedicada del proyecto sanicenterdb                                          |
 
 Configurar valores reales solo en el contexto **Production** desde la configuración de entorno de Netlify. Nunca anteponer VITE_ al secreto. No guardarlo en netlify.toml ni archivos del repositorio. Las variables de netlify.toml no se entregan al runtime de Functions.
 
@@ -67,7 +68,7 @@ Admin SDK omite reglas: una clave robada operaría según IAM. Definir protecci�
 
 **JBERNALES es trabajador de Inventario. No se cambió su UID, contraseña, área ni rol. No es jefe ni administrador.** El usuario creará las cuentas independientes futuras de jefe y administrador. Con autorización posterior, cada cuenta tendrá su propio `users/{uid}` con username en mayúsculas, name, active booleano, role y area. Jefe: área principal y authorizedAreas opcional como lista de cadenas exactas. Inventario debe estar autorizada explícitamente si corresponde. Admin tiene alcance global por definición actual del rol.
 
-Los perfiles no se escriben desde el navegador. Un trabajador no revisa solicitudes; un gestor no aprueba solicitudes propias. Las listas del piloto no amplían permisos ni áreas.
+Los perfiles no se escriben desde el navegador. Un trabajador no revisa solicitudes. El jefe conserva la autoaprobación financiera autorizada de sus propias HE/CP; esto no permite corregir su propia asistencia. La autorización general usa perfiles activos y áreas, sin listas de UID.
 
 Fuentes: [IAM Firestore](https://firebase.google.com/docs/firestore/security/iam), [permisos Auth](https://docs.cloud.google.com/iam/docs/roles-permissions/firebaseauth).
 
@@ -75,14 +76,14 @@ Fuentes: [IAM Firestore](https://firebase.google.com/docs/firestore/security/iam
 
 Comparación con el ruleset publicado conservado en la auditoría del 10/11. No se reconsultó ni modificó producción durante esta preparación. Antes de publicar volver a comparar release/hash; si cambió, reconciliar primero.
 
-| Colección | Publicadas auditadas | Propuesta local |
-| --- | --- | --- |
-| users | Perfil propio | Propio o personal del área autorizada; admin global; sin escrituras cliente |
-| overtime | Propietario o cualquier jefe/admin activo, sin limitar área | Propietario o gestor autorizado del área; sin escrituras cliente |
-| compensations | Bloqueada | Propietario o gestor del área; anuladas conservadas en historial |
-| calendar | Bloqueada | Perfil activo reconocido; únicamente proyección mínima con active:true |
-| audit | Bloqueada | Gestores de áreas autorizadas |
-| counters, workflowLocks, workflowLimits | Bloqueadas | Bloqueadas a todos los clientes; solo backend confiable |
+| Colección                               | Publicadas auditadas                                        | Propuesta local                                                             |
+| --------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------- |
+| users                                   | Perfil propio                                               | Propio o personal del área autorizada; admin global; sin escrituras cliente |
+| overtime                                | Propietario o cualquier jefe/admin activo, sin limitar área | Propietario o gestor autorizado del área; sin escrituras cliente            |
+| compensations                           | Bloqueada                                                   | Propietario o gestor del área; anuladas conservadas en historial            |
+| calendar                                | Bloqueada                                                   | Perfil activo reconocido; únicamente proyección mínima con active:true      |
+| audit                                   | Bloqueada                                                   | Gestores de áreas autorizadas                                               |
+| counters, workflowLocks, workflowLimits | Bloqueadas                                                  | Bloqueadas a todos los clientes; solo backend confiable                     |
 
 No hacen falta índices compuestos nuevos. Conservar índices individuales de workerId, area, code y active. No desplegar una lista vacía para borrar índices ajenos. La auditoría no encontró compuestos ni registros financieros históricos; confirmar que siga siendo cierto. Si aparecieron documentos antiguos sin area o entradas de calendario sin active, preparar comparación y actualización explícitamente autorizada; no abrir lecturas indiscriminadas.
 
@@ -120,13 +121,13 @@ Aplicarlo en real requiere autorización humana, ventana sin escritores, credenc
 
 1. Revisar y fijar una versión recuperable conservando rama y cambios locales. No conectar automáticamente la rama actual a publicación continua. Compilar localmente con npm.cmd ci, pruebas, TypeScript y npm.cmd run build:netlify; ese comando no publica.
 2. Autorizar nueva comprobación de solo lectura de sanicenterdb. Comparar reglas/índices/perfiles/contadores con auditoría; acordar ventana sin escritores, obtener copia cifrada y verificarla en emulador privado. No continuar sin respaldo/configuraciones válidos.
-3. El usuario crea sus cuentas independientes de jefe/admin. Autorizar sus perfiles y la identidad IAM del backend; validar áreas exactas y mínimo privilegio. JBERNALES permanece trabajador Inventario.
-4. Autorizar únicamente la creación de CP si sigue ausente, según diagnóstico nuevo. No tocar HE, registros o perfiles históricos. Resolver diferencias inesperadas antes de continuar.
-5. Autorizar creación/configuración del sitio Netlify y dominio HTTPS, variables y secreto. Añadir dominio final a Authentication > Settings > Authorized domains conservando los anteriores. Mantener email/password y mapeo actual. Revisar restricciones de la API key pública sin tratarlas como sustituto de reglas/tokens.
+3. Conservar las cuentas reales, perfiles e identidad IAM existentes. No volver a crearlos ni modificar JBERNALES. Validar áreas exactas y mínimo privilegio conforme al procedimiento vigente.
+4. Conservar HE y CP existentes; no volver a inicializar contadores ni modificar registros históricos.
+5. Usar el sitio existente sanicenterhorasextras; conservar dominio, configuración de Authentication y credencial. Cualquier cambio real requiere autorización.
 6. Autorizar publicación solo de reglas revisadas, coordinada con la versión nueva y manteniendo cerrados otros escritores. No hacer deploy genérico de todos los servicios ni borrar índices ajenos. Guardar política anterior para comparación.
-7. Autorizar primer despliegue Netlify de artefactos locales, sin push/merge obligatorio. Conectar frontend real para lectura y backend con WRITE_MODE=disabled. Validar login JBERNALES, cuentas independientes, áreas y dashboard sin operaciones financieras. HTTP 503 al intentar escribir es intencional en esta fase.
-8. Autorizar piloto financiero con WRITE_MODE=pilot y listas mínimas de UID; aplicar variables mediante nuevo despliegue. Medir arranque frío, tiempo/cuota, IAM y rate limiting reales. Probar casos acordados y reconciliar auditoría/saldos. El piloto crea registros reales y avanza consecutivos: no son datos descartables.
-9. Solo tras aceptación autorizar WRITE_MODE=enabled y nuevo despliegue. Mantener monitoreo, rotación y respaldos según cuota/ventana. Revalidar dependencias, condiciones del proveedor y costos vigentes.
+7. Publicar únicamente una versión autorizada, preservando los indicadores financieros vigentes y manteniendo Asistencia desactivada durante la comprobación inicial. No apagar un flujo financiero ya operativo como efecto secundario.
+8. Para Asistencia, publicar primero los índices adicionales y reglas compatibles, esperar índices listos y después autorizar sus dos indicadores con un nuevo build/deploy. No existe modo pilot ni listas de UID en el runtime actual.
+9. Verificar el despliegue y los permisos antes de abrir la nueva función al personal. Mantener monitoreo y respaldo, sin crear registros reales de prueba automáticamente.
 
 Las acciones externas de los pasos 2–9 requieren su autorización correspondiente. No se ejecutó ninguna durante esta preparación.
 

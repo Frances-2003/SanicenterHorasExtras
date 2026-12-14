@@ -6,6 +6,7 @@ import { build } from "esbuild";
 import { loadEnv } from "vite";
 import { zipFunctions } from "@netlify/zip-it-and-ship-it";
 import { checkWorkflowPackage } from "./check-workflow-package.mjs";
+import { unzipSync } from "fflate";
 
 const publicEnv = loadEnv("production", process.cwd(), "VITE_");
 const preview = Boolean(process.env.CONTEXT && process.env.CONTEXT !== "production");
@@ -33,6 +34,9 @@ const result = spawnSync(process.execPath, ["node_modules/vite/bin/vite.js", "bu
     NITRO_PRESET: "netlify",
     VITE_REAL_FIREBASE_ENABLED: String(realLogin),
     VITE_REAL_FINANCIAL_WRITES_ENABLED: String(realWrites),
+    VITE_ATTENDANCE_ENABLED: String(
+      !preview && realLogin && publicEnv.VITE_ATTENDANCE_ENABLED === "true",
+    ),
   },
 });
 if (result.status !== 0 || result.error) process.exit(result.status || 1);
@@ -85,6 +89,12 @@ if (
 )
   throw new Error("El paquete de producción incluye un runtime de emuladores.");
 if (
+  Object.keys(compiled.metafile.inputs).some((p) =>
+    /\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|\/)(?:security|e2e)\//.test(p),
+  )
+)
+  throw new Error("El backend productivo no puede incluir pruebas ni fixtures.");
+if (
   !Object.keys(compiled.metafile.inputs).some((p) => p.includes("node_modules/jwks-rsa/")) ||
   !Object.keys(compiled.metafile.inputs).some((p) => p.includes("node_modules/jose/"))
 )
@@ -121,10 +131,7 @@ const archives = await zipFunctions(
       "*": { nodeVersion: "24" },
       workflow: {
         nodeBundler: "esbuild",
-        externalNodeModules: [
-          "@google-cloud/firestore",
-          "@google-cloud/firestore-api",
-        ],
+        externalNodeModules: ["@google-cloud/firestore", "@google-cloud/firestore-api"],
       },
       server: {
         nodeBundler: "none",
@@ -145,6 +152,27 @@ if (
   throw new Error("Faltan funciones o rutas en el manifiesto publicable.");
 const packageCheck = checkWorkflowPackage(archives.find((f) => f.name === "workflow").path);
 console.log("Workflow: ZIP aislado, sin require(esm), sin red ni credenciales:", packageCheck);
+const monitoredPackages = ["tar", "websocket-driver", "cross-spawn"];
+const packageInputs = Object.keys(compiled.metafile.inputs).map((path) =>
+  path.replaceAll("\\", "/"),
+);
+const dependencyReview = archives.map((archive) => {
+  const entries = Object.keys(unzipSync(readFileSync(archive.path)));
+  return {
+    name: archive.name,
+    monitoredPackagesIncluded: monitoredPackages.filter(
+      (name) =>
+        entries.some((path) => path.includes(`node_modules/${name}/`)) ||
+        (archive.name === "workflow" &&
+          packageInputs.some((path) => path.includes(`node_modules/${name}/`))),
+    ),
+  };
+});
+mkdirSync(".netlify/reports", { recursive: true });
+writeFileSync(
+  ".netlify/reports/function-dependencies.json",
+  JSON.stringify(dependencyReview, null, 2),
+);
 const sha = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 const report = {
   generatedAt: new Date().toISOString(),

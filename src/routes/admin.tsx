@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AppShell } from "@/components/app/AppShell";
 import { Switch } from "@/components/ui/switch";
-import { useStore } from "@/services/store";
+import { useStore, useCurrentUser, useModuleData } from "@/services/store";
 import { ROLE_LABELS } from "@/services/auth";
 
 export const Route = createFileRoute("/admin")({
@@ -20,11 +20,13 @@ export const Route = createFileRoute("/admin")({
 });
 
 function Admin() {
+  const actor = useCurrentUser();
+  useModuleData(actor?.role === "admin" ? "admin" : null);
   const { users } = useStore();
   return (
     <AppShell
       title="Administración"
-      subtitle="Gestión de usuarios del equipo. En la siguiente etapa se conectará a Firebase Authentication y Cloud Firestore."
+      subtitle="Usuarios y permisos registrados en el sistema."
       roles={["admin"]}
     >
       <div className="card overflow-x-auto">

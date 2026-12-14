@@ -1,6 +1,8 @@
 # Sani Center: publicación manual y activación
 
-Esta es la guía vigente. El código se entrega compilable para Netlify, con login real y escrituras reales **sin activar**. Las cuatro operaciones reales autorizadas ya se completaron y verificaron: correo técnico de ROCOVARRUBIAS corregido, campo `role: "admin"` agregado a FCUADROS, reglas definitivas publicadas y contador CP creado en cero mediante transacción. No se crearon cuentas. JBERNALES conserva su UID, contraseña, perfil, rol trabajador y área Inventario; JPAREDES y el contador HE permanecieron intactos.
+**Actualización tras las etapas 1–3:** el procedimiento vigente es [ops/AUDITORIA_INTEGRAL.md](ops/AUDITORIA_INTEGRAL.md). Las afirmaciones de preparación inicial siguientes son antecedentes históricos: no deben usarse para reiniciar contadores, recrear cuentas ni desactivar una producción financiera ya operativa. Asistencia incorpora nuevas reglas e índices que deben publicarse de forma coordinada.
+
+Antecedente de la preparación inicial: el código se entregó compilable para Netlify, con login real y escrituras inicialmente sin activar. Las cuatro operaciones reales autorizadas se completaron entonces: correo técnico de ROCOVARRUBIAS corregido, campo `role: "admin"` agregado a FCUADROS, reglas financieras publicadas y contador CP creado. No repetir esas operaciones. JBERNALES conserva su UID, contraseña, perfil, rol trabajador y área Inventario; JPAREDES y el contador HE permanecieron intactos.
 
 ## Compilar
 

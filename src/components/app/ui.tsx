@@ -37,6 +37,7 @@ const STYLES: Record<CompStatus | OvertimeStatus, string> = {
   anulada: "bg-destructive-soft text-destructive",
   cancelacion_pendiente: "bg-warning-soft text-warning",
   efectuada: "bg-secondary text-primary",
+  no_realizada: "bg-muted text-muted-foreground",
 };
 
 const LABELS: Record<CompStatus | OvertimeStatus, string> = {
@@ -48,6 +49,7 @@ const LABELS: Record<CompStatus | OvertimeStatus, string> = {
   anulada: "Anulada",
   cancelacion_pendiente: "Anulación pendiente",
   efectuada: "Efectuada",
+  no_realizada: "Descanso no realizado",
 };
 
 export function StatusBadge({ status }: { status: CompStatus | OvertimeStatus }) {

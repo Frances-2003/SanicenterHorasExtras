@@ -1,21 +1,26 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { ReasonDialog } from "./ReasonDialog";
 import {
   confirmRest,
+  markRestNotTaken,
   requestCancellation,
   reviewCancellation,
   reviewCompensation,
   reviewOvertime,
   voidOvertime,
+  useCurrentUser,
+  useStore,
   type Result,
 } from "@/services/store";
 import type { Compensation, Overtime } from "@/types";
-import { canAnnulBeforeStart } from "@/services/workflow";
+import { canAnnulBeforeStart, restHasEnded } from "@/services/workflow-time";
+import { useWorkflowClock, workflowClockUncertainty } from "@/services/workflow-clock";
+import { canManageArea, canReviewRequestsFor } from "@/services/auth";
 
 export function WorkflowActions({
   record,
-  manager,
+  manager: requestedManager,
   overtime = false,
   owner = false,
 }: {
@@ -29,12 +34,28 @@ export function WorkflowActions({
     run: (note: string) => Promise<Result>;
   } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  const beforeStart = !overtime && canAnnulBeforeStart(record, now);
+  const actor = useCurrentUser();
+  const { users } = useStore();
+  const worker = users.find((user) => user.id === record.workerId);
+  const manager = !!(
+    requestedManager &&
+    actor &&
+    worker &&
+    canReviewRequestsFor(actor, worker) &&
+    (!record.area || canManageArea(actor, record.area))
+  );
+  const own =
+    actor?.id === record.workerId &&
+    actor.active &&
+    (actor.role === "trabajador" ||
+      (actor.role === "jefe" && (!record.area || canManageArea(actor, record.area))));
+  const now = useWorkflowClock(
+    !overtime && ["aprobada", "cancelacion_pendiente"].includes(record.status),
+  );
+  // Conservatively account for the clock request's round-trip uncertainty.
+  const beforeStart =
+    !overtime && now !== null && canAnnulBeforeStart(record, now + workflowClockUncertainty());
+  const ended = !overtime && now !== null && restHasEnded(record, now - workflowClockUncertainty());
   const actions: { label: string; run: (note: string) => Promise<Result> }[] = [];
   if (manager && record.status === "pendiente") {
     const review = overtime ? reviewOvertime : reviewCompensation;
@@ -45,7 +66,13 @@ export function WorkflowActions({
   }
   if (overtime && manager && record.status === "aprobada")
     actions.push({ label: "Anular", run: (note) => voidOvertime(record.id, note) });
-  if (!overtime && (!manager || owner) && record.status === "aprobada" && beforeStart)
+  if (
+    !overtime &&
+    own &&
+    (!requestedManager || owner) &&
+    record.status === "aprobada" &&
+    beforeStart
+  )
     actions.push({
       label: "Solicitar anulación",
       run: (note) => requestCancellation(record.id, note),
@@ -67,14 +94,35 @@ export function WorkflowActions({
       label: "Anular compensación",
       run: (note) => reviewCancellation(record.id, true, note, true),
     });
-  if (!overtime && manager && record.status === "aprobada")
+  if (!overtime && manager && record.status === "aprobada" && ended)
     actions.push({
       label: "Confirmar descanso realizado",
       run: (note) => confirmRest(record.id, note),
     });
+  if (
+    !overtime &&
+    manager &&
+    ["aprobada", "cancelacion_pendiente"].includes(record.status) &&
+    ended
+  )
+    actions.push({
+      label: "Descanso no realizado",
+      run: (note) => markRestNotTaken(record.id, note),
+    });
   return (
     <>
       <div className="flex flex-wrap gap-2">
+        {!overtime && ["aprobada", "cancelacion_pendiente"].includes(record.status) && (
+          <span className="text-xs text-muted-foreground">
+            {now === null
+              ? "Verificando horario del servidor…"
+              : !beforeStart && !ended
+                ? "Descanso en curso; espera a que termine para confirmar su resultado."
+                : record.status === "cancelacion_pendiente" && !beforeStart
+                  ? "Anulación normal fuera de plazo. Deniega la solicitud si el descanso se mantiene, o registra que no se realizó."
+                  : ""}
+          </span>
+        )}
         {actions.map((a) => (
           <button
             key={a.label}

@@ -1,5 +1,11 @@
 import type { Allocation, Balance, Compensation, MonthlyMovement, Overtime } from "../types";
 import { isWholeHours } from "../lib/time";
+const COMMITTED_STATUSES: Compensation["status"][] = [
+  "pendiente",
+  "aprobada",
+  "cancelacion_pendiente",
+  "efectuada",
+];
 
 /**
  * Pure balance & ledger rules — independent of storage so Firestore / Firebase
@@ -16,12 +22,7 @@ import { isWholeHours } from "../lib/time";
 export function usedMinutes(
   overtimeId: string,
   comps: Compensation[],
-  statuses: Compensation["status"][] = [
-    "pendiente",
-    "aprobada",
-    "cancelacion_pendiente",
-    "efectuada",
-  ],
+  statuses: Compensation["status"][] = COMMITTED_STATUSES,
 ): number {
   return comps
     .filter((c) => statuses.includes(c.status))
@@ -37,6 +38,22 @@ export function usedMinutes(
 export function availableFor(o: Overtime, comps: Compensation[]): number {
   if (o.status !== "aprobada") return 0;
   return Math.max(0, o.minutes - usedMinutes(o.id, comps));
+}
+
+/** Same balance rule as availableFor, computed once for a whole table. */
+export function availableByOvertime(ots: Overtime[], comps: Compensation[]): Map<string, number> {
+  const used = new Map<string, number>();
+  for (const comp of comps) {
+    if (!COMMITTED_STATUSES.includes(comp.status)) continue;
+    for (const allocation of comp.allocations)
+      used.set(allocation.overtimeId, (used.get(allocation.overtimeId) || 0) + allocation.minutes);
+  }
+  return new Map(
+    ots.map((o) => [
+      o.id,
+      o.status === "aprobada" ? Math.max(0, o.minutes - (used.get(o.id) || 0)) : 0,
+    ]),
+  );
 }
 
 /**

@@ -89,10 +89,12 @@ export function canViewTeamRecords(user: User | null): boolean {
 
 export function hasRouteAccess(role: Role, route: string): boolean {
   switch (route) {
+    case "/asistencia":
+      return true;
     case "/horas":
       return true; // Todos acceden, la vista se adapta según el rol
     case "/compensaciones":
-      return role === "trabajador" || role === "jefe";
+      return true;
     case "/solicitudes":
     case "/dashboard":
       return role === "jefe" || role === "admin";

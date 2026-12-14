@@ -1,6 +1,6 @@
 # Sani Center: activación del flujo de horas
 
-**Actualización de preparación Netlify:** consulte [NETLIFY_FIREBASE.md](NETLIFY_FIREBASE.md) para la configuración vigente, respaldo cifrado, contador CP, reglas propuestas, permisos, dependencias, activación y reversión. Esa preparación reemplaza las instrucciones antiguas de ADC/alojamiento siguientes. La cancelación ahora archiva la proyección del calendario, sin borrarla. Producción continúa deshabilitada.
+**Actualización tras las etapas 1–3:** consulte [ops/AUDITORIA_INTEGRAL.md](ops/AUDITORIA_INTEGRAL.md) como procedimiento vigente. Las notas de preparación inicial siguientes son históricas; no describen los indicadores actuales de producción. El runtime usa disabled/enabled, sin piloto ni listas de UID, y Asistencia agrega sus propios índices y reglas.
 
 Actualización de pruebas locales: se añadió un entorno completo de Authentication y Firestore Emulator con cuentas ficticias, datos iniciales, arranque automático del servicio y la web, pruebas de navegador y bloqueos contra conexiones de producción. Consulte [PRUEBAS_LOCALES.md](PRUEBAS_LOCALES.md) para acceso, cuentas y alcance. Los pendientes siguientes sobre Firebase real continúan sin ejecutarse.
 

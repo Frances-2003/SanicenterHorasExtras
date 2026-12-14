@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as AsistenciaRouteImport } from './routes/asistencia'
 import { Route as CompensacionesRouteImport } from './routes/compensaciones'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as HorasRouteImport } from './routes/horas'
@@ -25,6 +26,11 @@ const IndexRoute = IndexRouteImport.update({
 const AdminRoute = AdminRouteImport.update({
   id: '/admin',
   path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AsistenciaRoute = AsistenciaRouteImport.update({
+  id: '/asistencia',
+  path: '/asistencia',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CompensacionesRoute = CompensacionesRouteImport.update({
@@ -56,6 +62,7 @@ const SolicitudesRoute = SolicitudesRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/asistencia': typeof AsistenciaRoute
   '/compensaciones': typeof CompensacionesRoute
   '/dashboard': typeof DashboardRoute
   '/horas': typeof HorasRoute
@@ -65,6 +72,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/asistencia': typeof AsistenciaRoute
   '/compensaciones': typeof CompensacionesRoute
   '/dashboard': typeof DashboardRoute
   '/horas': typeof HorasRoute
@@ -75,6 +83,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/asistencia': typeof AsistenciaRoute
   '/compensaciones': typeof CompensacionesRoute
   '/dashboard': typeof DashboardRoute
   '/horas': typeof HorasRoute
@@ -86,6 +95,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/admin'
+    | '/asistencia'
     | '/compensaciones'
     | '/dashboard'
     | '/horas'
@@ -95,6 +105,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/admin'
+    | '/asistencia'
     | '/compensaciones'
     | '/dashboard'
     | '/horas'
@@ -104,6 +115,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/admin'
+    | '/asistencia'
     | '/compensaciones'
     | '/dashboard'
     | '/horas'
@@ -114,6 +126,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
+  AsistenciaRoute: typeof AsistenciaRoute
   CompensacionesRoute: typeof CompensacionesRoute
   DashboardRoute: typeof DashboardRoute
   HorasRoute: typeof HorasRoute
@@ -135,6 +148,13 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/asistencia': {
+      id: '/asistencia'
+      path: '/asistencia'
+      fullPath: '/asistencia'
+      preLoaderRoute: typeof AsistenciaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/compensaciones': {
@@ -178,6 +198,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
+  AsistenciaRoute: AsistenciaRoute,
   CompensacionesRoute: CompensacionesRoute,
   DashboardRoute: DashboardRoute,
   HorasRoute: HorasRoute,

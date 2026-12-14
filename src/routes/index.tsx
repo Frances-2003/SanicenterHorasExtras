@@ -82,13 +82,7 @@ function Login() {
 
       toast.success(`Bienvenido, ${profile.name}`);
 
-      if (profile.role === "trabajador") {
-        await navigate({ to: "/horas" });
-      } else if (profile.role === "jefe") {
-        await navigate({ to: "/solicitudes" });
-      } else {
-        await navigate({ to: "/resumen" });
-      }
+      await navigate({ to: "/horas" });
     } catch (error) {
       console.error("login_failed", { code: loginErrorCode(error) });
       toast.error(loginErrorMessage(error));
